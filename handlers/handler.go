@@ -72,68 +72,10 @@ func (h Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	tracer.HydrateSpanFromRequest(r, sp)
 
 	err := h.H(context.Background(), &spec.APIProxy{}, m, w, r, sp)
-	if err == nil {
-		return
-	}
-
-	// all errors will need the application/json Content-Type header
-	w.Header().Set("Content-Type", "application/json")
-
-	// we'll have multiple types off errors
-	switch e := err.(type) {
-	case utils.Error:
-
-		sp.SetTag(tracer.HTTPResponseStatusCode, e.Status())
-
-		// log error
+	if err != nil {
 		logrus.WithFields(logrus.Fields{
 			"method": r.Method,
 			"uri":    utils.ComputeURLPath(r.URL),
-		}).Error(e.Error())
-
-		m.Add(metrics.Metric{Name: "http_response_code", Value: strconv.Itoa(e.Status()), Index: true})
-
-		errStatus, err := json.Marshal(utils.JSONErr{Code: e.Status(), Msg: e.Error()})
-		if err != nil {
-			logrus.Warnf("could not marsah request headers into JSON - tracing data maybe not be as expected")
-		} else {
-			sp.SetTag(tracer.HTTPResponseBody, string(errStatus))
-		}
-
-		// write error code to response
-		w.WriteHeader(e.Status())
-
-		// write error message to response
-		if err := json.NewEncoder(w).Encode(utils.JSONErr{Code: e.Status(), Msg: e.Error()}); err != nil {
-			logrus.Fatal(err.Error())
-		}
-
-	default:
-
-		sp.SetTag(tracer.HTTPResponseStatusCode, http.StatusInternalServerError)
-
-		// log error
-		logrus.WithFields(logrus.Fields{
-			"method": r.Method,
-			"uri":    utils.ComputeURLPath(r.URL),
-		}).Error("unknown error")
-
-		m.Add(metrics.Metric{Name: "http_response_code", Value: strconv.Itoa(http.StatusInternalServerError), Index: true})
-
-		errStatus, err := json.Marshal(utils.JSONErr{Code: http.StatusInternalServerError, Msg: "unknown error"})
-		if err != nil {
-			logrus.Warnf("could not marsah request headers into JSON - tracing data maybe not be as expected")
-		} else {
-			sp.SetTag(tracer.HTTPResponseBody, string(errStatus))
-		}
-
-		// write error code to response
-		w.WriteHeader(http.StatusInternalServerError)
-
-		// write error message to response
-		if err := json.NewEncoder(w).Encode(utils.JSONErr{Code: http.StatusInternalServerError, Msg: "unknown error"}); err != nil {
-			logrus.Fatal(err.Error())
-		}
-
+		}).Error("unhandled error escaped error handling middleware: " + err.Error())
 	}
 }
