@@ -41,22 +41,24 @@ func IncomingRequest(ctx context.Context, proxy *spec.APIProxy, m *metrics.Metri
 	// maybe there's a better way to do this... seems misplaced
 	futureResponse := &http.Response{}
 
-	f := &flow.Flow{}
-
-	f.Add(
+	processingSteps := []flow.Step{
 		steps.ValidateProxyStep{},
 		steps.PluginsOnRequestStep{},
-	)
-	if viper.GetBool(config.FlagProxyEnableMockResponses.GetLong()) && mockIsDefined(utils.ComputeURLPath(r.URL)) {
-		f.Add(steps.MockServiceStep{})
-	} else {
-		f.Add(steps.ProxyPassStep{})
 	}
-
-	f.Add(
+	
+	if viper.GetBool(config.FlagProxyEnableMockResponses.GetLong()) && mockIsDefined(utils.ComputeURLPath(r.URL)) {
+		processingSteps = append(processingSteps, steps.MockServiceStep{})
+	} else {
+		processingSteps = append(processingSteps, steps.ProxyPassStep{})
+	}
+	
+	processingSteps = append(processingSteps, 
 		steps.PluginsOnResponseStep{},
 		steps.WriteResponseStep{},
 	)
+
+	f := &flow.Flow{}
+	f.Add(steps.ErrorHandlingStep{Steps: processingSteps})
 
 	err := f.Play(ctx, proxy, m, w, r, futureResponse, trace)
 
